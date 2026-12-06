@@ -20,7 +20,7 @@ export default function HomePage() {
 
     try {
       const controller = new AbortController();
-      const timeoutId = setTimeout(() => controller.abort(), 70000);
+      const timeoutId = setTimeout(() => controller.abort(), 100000);
 
       const res = await fetch('/api/generate', {
         method: 'POST',

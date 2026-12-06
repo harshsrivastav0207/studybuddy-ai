@@ -1,6 +1,7 @@
-const MODELS = ['gemini-3.8-flash', 'gemini-3.5-flash-lite', 'gemini-3-flash-preview'];
+const PRIMARY_MODEL = 'gemini-3.8-flash';
+const FALLBACK_MODEL = 'gemini-3.5-flash-lite';
 
-async function callGemini(model: string, prompt: string, strict: boolean): Promise<string> {
+async function callGemini(model: string, prompt: string, timeoutMs: number): Promise<string> {
   const key = process.env.GEMINI_API_KEY;
   const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${key}`;
   const body = {
@@ -10,7 +11,7 @@ async function callGemini(model: string, prompt: string, strict: boolean): Promi
     },
   };
   const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 60000);
+  const timeout = setTimeout(() => controller.abort(), timeoutMs);
   let res: Response;
   try {
     res = await fetch(url, {
@@ -40,7 +41,7 @@ function validate(obj: any): boolean {
   return (
     obj &&
     typeof obj.notes === 'string' &&
-    Array.isArray(obj.summary) &&
+    Array.isArray(obj.summary) && obj.summary.length === 5 &&
     Array.isArray(obj.flashcards) && obj.flashcards.length === 10 &&
     Array.isArray(obj.quiz) && obj.quiz.length === 10 &&
     obj.quiz.every((q: any) => Array.isArray(q.options) && q.options.length === 4) &&
@@ -48,10 +49,30 @@ function validate(obj: any): boolean {
   );
 }
 
-export async function generateStudyContent(topic: string, level: string, examDate?: string) {
-  const examDateContext = examDate
-    ? `The exam is on ${examDate}. Create a spaced repetition revision plan (Day 1, 3, 7, 14, 21, 30) until the exam date.`
-    : 'No exam date provided. Create a general spaced repetition revision plan (Day 1, 3, 7, 14, 21, 30).';
+function finalize(obj: any, daysUntilExam: number) {
+  // normalize revisionPlan key
+  if (!obj.revisionPlan && obj.revision_plan) obj.revisionPlan = obj.revision_plan;
+  if (!obj.revision_plan && obj.revisionPlan) obj.revision_plan = obj.revisionPlan;
+
+  // filter out any revision day that falls after the exam
+  const plan: any[] = Array.isArray(obj.revisionPlan) ? obj.revisionPlan : [];
+  const filtered = plan.filter((d) => Number(d?.day) <= daysUntilExam);
+  obj.revisionPlan = filtered;
+  obj.revision_plan = filtered;
+  return obj;
+}
+
+function parseContent(text: string): any | null {
+  try {
+    const parsed = JSON.parse(stripFences(text));
+    return validate(parsed) ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+export async function generateStudyContent(topic: string, level: string, daysUntilExam: number) {
+  const examContext = `The exam is in ${daysUntilExam} day(s) from today. The revision plan MUST contain ONLY days whose day number is <= ${daysUntilExam}. The last revision day MUST be <= ${daysUntilExam} (never after the exam date). Use spaced repetition days (1, 3, 7, 14, 21, 30) but include ONLY those <= ${daysUntilExam}.`;
 
   const basePrompt = `You are a friendly teacher. For topic "${topic}", level "${level}", return STRICT JSON only (no markdown, no extra text):
 
@@ -63,42 +84,43 @@ export async function generateStudyContent(topic: string, level: string, examDat
   "revision_plan": [{"day": 1, "topics": ["string"]}]
 }
 
-${examDateContext}
+${examContext}
 
 Requirements:
 - notes: comprehensive with headings (###), bullet points, and practical examples
 - summary: exactly 5 concise points
 - flashcards: exactly 10 cards with front/back
 - quiz: exactly 10 questions, 4 options each, answer is index 0-3, with explanation
-- revision_plan: array of objects with day number and topics array, spaced repetition`;
+- revision_plan: array of objects with day number and topics array, spaced repetition, no day after ${daysUntilExam}`;
 
   const strictPrompt = basePrompt + '\n\nRETURN ONLY VALID JSON, no markdown, no code fences, no extra text.';
 
-  const models = MODELS;
+  // Primary is gemini-3.8-flash, but it is very slow on the free tier (~75s for
+  // even a trivial prompt). We give it a short soft window, then fall through to
+  // the fast gemini-3.5-flash-lite so a normal run stays well under 30s. A 404 on
+  // the primary also falls through immediately. One attempt per model (no retries).
+  const attempts = [
+    { model: PRIMARY_MODEL, timeoutMs: 15000 },
+    { model: FALLBACK_MODEL, timeoutMs: 25000 },
+  ];
+
   let lastError: Error | null = null;
 
-  for (const model of models) {
-    for (let attempt = 0; attempt < 2; attempt++) {
-      try {
-        const prompt = attempt === 0 ? basePrompt : strictPrompt;
-        const text = await callGemini(model, prompt, attempt === 1);
-        const cleaned = stripFences(text);
-        const parsed = JSON.parse(cleaned);
-        if (validate(parsed)) {
-          // normalize revisionPlan key
-          if (!parsed.revisionPlan && parsed.revision_plan) parsed.revisionPlan = parsed.revision_plan;
-          if (!parsed.revision_plan && parsed.revisionPlan) parsed.revision_plan = parsed.revisionPlan;
-          return parsed;
-        }
-        lastError = new Error('Gemini returned invalid JSON shape');
-      } catch (e: any) {
-        console.error('Gemini error:', e?.message);
-        lastError = e;
-        // if 404, break to fallback model
-        if (e?.message?.includes('404')) break;
+  for (const attempt of attempts) {
+    try {
+      const text = await callGemini(attempt.model, strictPrompt, attempt.timeoutMs);
+      const parsed = parseContent(text);
+      if (parsed) {
+        console.log(`[gemini] served by ${attempt.model}`);
+        return finalize(parsed, daysUntilExam);
       }
+      lastError = new Error('Gemini returned invalid JSON shape');
+      console.error(`[gemini] ${attempt.model} returned invalid JSON shape`);
+    } catch (e: any) {
+      console.error(`[gemini] ${attempt.model} error:`, e?.message);
+      lastError = e;
+      // fall through to the next model on any failure (404, timeout, network)
     }
-    // if not 404 maybe still try fallback? only on 404
   }
 
   throw lastError || new Error('Failed to generate content');

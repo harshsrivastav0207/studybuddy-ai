@@ -26,6 +26,7 @@ export default function ResultPage() {
   const [quizSubmitted, setQuizSubmitted] = useState(false);
   const [quizScore, setQuizScore] = useState(0);
   const [savingAttempt, setSavingAttempt] = useState(false);
+  const [saveError, setSaveError] = useState('');
 
   const [flippedCards, setFlippedCards] = useState<Set<number>>(new Set());
 
@@ -59,13 +60,14 @@ export default function ResultPage() {
     });
     setQuizScore(score);
     setQuizSubmitted(true);
+    setSaveError('');
 
     try {
       setSavingAttempt(true);
       const weakTopics = topic.quiz
         .filter((q, i) => quizAnswers[i] !== q.answer)
         .map((q) => q.question.slice(0, 50));
-      await fetch('/api/quiz-attempt', {
+      const res = await fetch('/api/quiz-attempt', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -75,8 +77,10 @@ export default function ResultPage() {
           weak_topics: weakTopics,
         }),
       });
+      if (!res.ok) throw new Error('Save failed');
     } catch (err) {
       console.error('Failed to save attempt:', err);
+      setSaveError('Score could not be saved, please try again');
     } finally {
       setSavingAttempt(false);
     }
@@ -95,6 +99,12 @@ export default function ResultPage() {
       else next.add(index);
       return next;
     });
+  };
+
+  const revisionDate = (day: number): string => {
+    const base = topic ? new Date(topic.created_at) : new Date();
+    base.setDate(base.getDate() + day);
+    return base.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
   };
 
   if (loading) {
@@ -142,14 +152,14 @@ export default function ResultPage() {
           </div>
         </div>
 
-        <nav className="flex gap-1 mb-6 border-b border-gray-200" role="tablist">
+        <nav className="flex gap-1 mb-6 border-b border-gray-200 overflow-x-auto" role="tablist">
           {TABS.map((tab) => (
             <button
               key={tab.id}
               role="tab"
               aria-selected={activeTab === tab.id}
               onClick={() => setActiveTab(tab.id)}
-              className={`px-4 py-3 text-sm font-medium transition-colors ${
+              className={`px-4 py-3 text-sm font-medium transition-colors whitespace-nowrap flex-shrink-0 ${
                 activeTab === tab.id ? 'tab-active' : 'tab-inactive'
               }`}
             >
@@ -170,7 +180,7 @@ export default function ResultPage() {
               {topic.flashcards.map((card, index) => (
                 <div
                   key={index}
-                  className={`flashcard perspective-1000 h-48 cursor-pointer ${
+                  className={`flashcard perspective-1000 h-64 cursor-pointer ${
                     flippedCards.has(index) ? 'flipped' : ''
                   }`}
                   onClick={() => toggleFlashcard(index)}
@@ -180,11 +190,11 @@ export default function ResultPage() {
                 >
                   <div className="flashcard-inner relative w-full h-full">
                     <div className="flashcard-front bg-primary-50 border border-primary-200 rounded-xl">
-                      <p className="text-center text-gray-800">{card.front}</p>
+                      <p className="text-center text-gray-800 w-full max-h-full overflow-y-auto">{card.front}</p>
                       <div className="absolute bottom-2 right-2 text-xs text-primary-500">Click to flip</div>
                     </div>
                     <div className="flashcard-back bg-primary-600 border border-primary-700 rounded-xl text-white">
-                      <p className="text-center">{card.back}</p>
+                      <p className="text-center w-full max-h-full overflow-y-auto">{card.back}</p>
                     </div>
                   </div>
                 </div>
@@ -247,6 +257,11 @@ export default function ResultPage() {
                         : 'Keep practicing!'}
                     </p>
                   </div>
+                  {saveError && (
+                    <div className="mb-4 p-3 bg-red-50 text-red-600 rounded-lg text-sm text-center">
+                      {saveError}
+                    </div>
+                  )}
                   <div className="space-y-4">
                     {topic.quiz.map((q, i) => {
                       const userAnswer = quizAnswers[i];
@@ -287,7 +302,9 @@ export default function ResultPage() {
             <div className="space-y-4">
               {topic.revision_plan.map((day) => (
                 <div key={day.day} className="p-4 bg-gray-50 rounded-lg border border-gray-200">
-                  <h3 className="font-semibold text-gray-900 mb-2">Day {day.day}</h3>
+                  <h3 className="font-semibold text-gray-900 mb-2">
+                    Day {day.day} <span className="text-gray-500 font-normal">— {revisionDate(day.day)}</span>
+                  </h3>
                   <ul className="space-y-1">
                     {day.topics.map((t, i) => (
                       <li key={i} className="text-gray-700 flex items-center gap-2">

@@ -15,7 +15,7 @@ AI-powered study companion that generates notes, flashcards, quizzes, and revisi
 - **Framework**: Next.js 15 (App Router) + TypeScript
 - **Styling**: Tailwind CSS
 - **Database**: Supabase (PostgreSQL)
-- **AI**: Google Gemini 1.5 Flash (free tier)
+- **AI**: Google Gemini 3.8 Flash (primary) + 3.5 Flash-Lite fallback (free tier)
 - **Deployment**: Vercel
 
 ## Quick Start
@@ -76,10 +76,10 @@ src/
 │   │   └── quiz-attempt/route.ts  # Save quiz results
 │   ├── result/[id]/page.tsx       # Study material viewer (5 tabs)
 │   ├── history/page.tsx           # Topic history
+│   ├── dashboard/page.tsx         # Progress dashboard
 │   ├── globals.css
 │   ├── layout.tsx
 │   └── page.tsx                   # Home form
-├── components/
 ├── lib/
 │   ├── supabase.ts                # Supabase client
 │   ├── gemini.ts                  # Gemini API wrapper
