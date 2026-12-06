@@ -1,7 +1,9 @@
-import { supabase } from './supabase';
+import { getSupabase } from './supabase';
 import { Topic, QuizAttempt, TopicData } from '@/types';
 
 export async function saveTopic(topicData: TopicData & { topic: string; level: string; exam_date: string | null }) {
+  const supabase = getSupabase();
+  if (!supabase) throw new Error('Supabase not configured');
   const { data, error } = await supabase
     .from('topics')
     .insert({
@@ -22,6 +24,8 @@ export async function saveTopic(topicData: TopicData & { topic: string; level: s
 }
 
 export async function getTopics() {
+  const supabase = getSupabase();
+  if (!supabase) throw new Error('Supabase not configured');
   const { data, error } = await supabase
     .from('topics')
     .select('*')
@@ -32,6 +36,8 @@ export async function getTopics() {
 }
 
 export async function getTopic(id: string) {
+  const supabase = getSupabase();
+  if (!supabase) throw new Error('Supabase not configured');
   const { data, error } = await supabase
     .from('topics')
     .select('*')
@@ -43,6 +49,8 @@ export async function getTopic(id: string) {
 }
 
 export async function deleteTopic(id: string) {
+  const supabase = getSupabase();
+  if (!supabase) throw new Error('Supabase not configured');
   const { error } = await supabase
     .from('topics')
     .delete()
@@ -52,6 +60,8 @@ export async function deleteTopic(id: string) {
 }
 
 export async function getAllQuizAttempts() {
+  const supabase = getSupabase();
+  if (!supabase) throw new Error('Supabase not configured');
   const { data, error } = await supabase
     .from('quiz_attempts')
     .select('*')
@@ -61,6 +71,8 @@ export async function getAllQuizAttempts() {
   return data as QuizAttempt[];
 }
 export async function saveQuizAttempt(attempt: Omit<QuizAttempt, 'id' | 'created_at'>) {
+  const supabase = getSupabase();
+  if (!supabase) throw new Error('Supabase not configured');
   const { data, error } = await supabase
     .from('quiz_attempts')
     .insert(attempt)
@@ -72,6 +84,8 @@ export async function saveQuizAttempt(attempt: Omit<QuizAttempt, 'id' | 'created
 }
 
 export async function getQuizAttempts(topicId: string) {
+  const supabase = getSupabase();
+  if (!supabase) throw new Error('Supabase not configured');
   const { data, error } = await supabase
     .from('quiz_attempts')
     .select('*')

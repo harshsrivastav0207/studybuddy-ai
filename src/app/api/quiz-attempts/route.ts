@@ -1,3 +1,6 @@
+export const dynamic = 'force-dynamic';
+export const runtime = 'nodejs';
+
 import { NextResponse } from 'next/server';
 import { getAllQuizAttempts } from '@/lib/db';
 
@@ -10,3 +13,4 @@ export async function GET() {
     return NextResponse.json({ error: 'Failed to fetch attempts' }, { status: 500 });
   }
 }
+
